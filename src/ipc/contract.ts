@@ -20,6 +20,7 @@ export const CHANNELS = {
   entryAdd: "entry:add",
   entryUpdate: "entry:update",
   entryDelete: "entry:delete",
+  entryCopyPassword: "entry:copyPassword",
   generate: "password:generate",
 } as const;
 
@@ -27,6 +28,11 @@ export type ChannelName = (typeof CHANNELS)[keyof typeof CHANNELS];
 
 /** The set of valid channel strings, for O(1) membership checks. */
 export const CHANNEL_SET: ReadonlySet<string> = new Set(Object.values(CHANNELS));
+
+/** One-way main -> renderer events (webContents.send). */
+export const EVENTS = {
+  locked: "vault:locked",
+} as const;
 
 export interface VaultStatus {
   exists: boolean;
@@ -47,5 +53,6 @@ export interface Protocol {
   [CHANNELS.entryAdd]: [{ input: EntryInput }, EntryMetadata];
   [CHANNELS.entryUpdate]: [{ id: string; patch: EntryPatch }, EntryMetadata];
   [CHANNELS.entryDelete]: [{ id: string }, void];
+  [CHANNELS.entryCopyPassword]: [{ id: string }, void];
   [CHANNELS.generate]: [{ options?: GenerateOptions }, { password: string }];
 }

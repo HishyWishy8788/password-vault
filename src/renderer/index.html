@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <!-- Strict CSP: no remote code, no inline scripts, no connect-out. -->
+    <!-- Strict CSP: no remote code, no inline scripts, no network egress. -->
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
@@ -10,16 +10,54 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Password Vault</title>
     <style>
-      body { font: 14px system-ui, sans-serif; margin: 2rem; color: #222; }
-      code { background: #f2f2f2; padding: 0 .25em; border-radius: 3px; }
-      #status { margin-top: 1rem; color: #555; }
+      :root { color-scheme: light dark; }
+      * { box-sizing: border-box; }
+      body {
+        font: 14px/1.5 system-ui, -apple-system, sans-serif;
+        margin: 0; padding: 1.5rem; color: #1b1b1b; background: #fafafa; max-width: 760px;
+      }
+      @media (prefers-color-scheme: dark) { body { color: #e8e8e8; background: #1d1d1f; } }
+      h1, h2 { margin: 0 0 .75rem; }
+      h2 { font-size: 1.1rem; }
+      .topbar {
+        display: flex; gap: .5rem; align-items: center; flex-wrap: wrap;
+        padding-bottom: 1rem; margin-bottom: 1rem; border-bottom: 1px solid #8884;
+      }
+      .topbar strong { margin-right: auto; font-size: 1.05rem; }
+      input, textarea {
+        display: block; width: 100%; padding: .5rem .6rem; margin: .35rem 0;
+        border: 1px solid #8886; border-radius: 6px; font: inherit; background: #fff8;
+      }
+      @media (prefers-color-scheme: dark) { input, textarea { background: #2a2a2c; color: inherit; } }
+      textarea { min-height: 4rem; resize: vertical; }
+      button {
+        padding: .45rem .8rem; border: 1px solid #8886; border-radius: 6px; background: #efefef;
+        font: inherit; cursor: pointer;
+      }
+      button:hover { background: #e3e3e3; }
+      @media (prefers-color-scheme: dark) { button { background: #333; } button:hover { background: #3c3c3c; } }
+      button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+      button.danger { background: #b91c1c; color: #fff; border-color: #b91c1c; }
+      .row { display: flex; gap: .5rem; align-items: center; }
+      .row > input { flex: 1; }
+      ul.entries { list-style: none; padding: 0; margin: 1rem 0 0; }
+      ul.entries li {
+        padding: .6rem .75rem; border: 1px solid #8883; border-radius: 8px; margin-bottom: .5rem;
+        cursor: pointer;
+      }
+      ul.entries li:hover { border-color: #2563eb; }
+      .etitle { font-weight: 600; }
+      .emeta, .muted { color: #8889; }
+      .label { color: #8889; }
+      .pwline { display: flex; gap: .5rem; align-items: center; margin: .5rem 0; flex-wrap: wrap; }
+      .pw { font-family: ui-monospace, monospace; padding: .1rem .4rem; background: #8882; border-radius: 4px; }
+      .detail > div { margin: .3rem 0; }
+      .error { color: #b91c1c; padding: .5rem 0; }
+      .toast { color: #166534; padding: .5rem 0; }
     </style>
   </head>
   <body>
-    <h1>Password Vault</h1>
-    <p>Core + IPC boundary are wired. The full UI is the next checkpoint.</p>
-    <div id="status">checking vault status…</div>
-    <!-- Renderer logic is loaded as a module from 'self' (satisfies the CSP). -->
+    <main id="app"></main>
     <script type="module" src="./renderer.js"></script>
   </body>
 </html>
