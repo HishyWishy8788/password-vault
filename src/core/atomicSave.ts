@@ -34,19 +34,26 @@ export function atomicWriteFileSync(destPath: string, data: Buffer): void {
     closeSync(fd);
   }
 
+  // --- PRE-REPLACEMENT phase: destination still holds the OLD contents ---
+  // Any throw from here up to and including the rename leaves the destination
+  // untouched. The caller treats this as a failed save and rolls back its
+  // in-memory state; the on-disk vault remains the previous good version.
   try {
     renameSync(tmpPath, destPath);
   } catch (err) {
-    // Clean up the temp file if the atomic replace failed; original is untouched.
     try {
-      unlinkSync(tmpPath);
+      unlinkSync(tmpPath); // drop the orphaned temp; original is untouched
     } catch {
       /* ignore */
     }
     throw err;
   }
 
-  // Persist the directory entry (best-effort; not supported on every platform).
+  // --- POST-REPLACEMENT phase: the NEW contents are already installed ---
+  // The rename succeeded, so the save has COMMITTED and we must not report
+  // failure or roll back. The directory fsync only upgrades durability across a
+  // power loss (Linux); if it is unsupported or fails, atomicity still holds and
+  // the new file is live. We therefore swallow it rather than throw.
   try {
     const dfd = openSync(dir, constants.O_RDONLY);
     try {
@@ -55,6 +62,6 @@ export function atomicWriteFileSync(destPath: string, data: Buffer): void {
       closeSync(dfd);
     }
   } catch {
-    /* directory fsync unsupported here; rename already gave atomicity */
+    /* best-effort durability only; the committed replacement stands */
   }
 }
