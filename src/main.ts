@@ -53,12 +53,6 @@ function createWindow(): void {
   // Defense in depth: deny every permission request (camera, mic, geo, etc.).
   mainWindow.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
 
-  const expected: ExpectedSender = {
-    webContentsId: mainWindow.webContents.id,
-    appUrl: APP_URL,
-  };
-  registerIpc(service, () => expected);
-
   void mainWindow.loadFile(INDEX_HTML);
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   mainWindow.on("closed", () => {
@@ -78,6 +72,14 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    // Register IPC handlers exactly once (ipcMain.handle throws on a duplicate
+    // channel). The expected sender is resolved per call against the LIVE
+    // window, so re-creating the window on `activate` needs no re-registration.
+    // A null window yields id -1, which no real sender matches → rejected.
+    registerIpc(service, (): ExpectedSender => ({
+      webContentsId: mainWindow ? mainWindow.webContents.id : -1,
+      appUrl: APP_URL,
+    }));
     createWindow();
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
