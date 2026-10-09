@@ -164,6 +164,22 @@ describe("durability", () => {
     expect(reopened.listEntries()[0]!.title).toBe("Keep");
   });
 
+  it("a failed save rolls back in-memory state (stays in sync with disk)", async () => {
+    const v = await freshVault();
+    await v.addEntry({ title: "First", username: "u", password: "p", url: "", notes: "" }, PW);
+
+    // Remove the directory so the next atomic write fails at temp-file creation.
+    rmSync(dir, { recursive: true, force: true });
+    await expect(
+      v.addEntry({ title: "Doomed", username: "u", password: "p", url: "", notes: "" }, PW),
+    ).rejects.toBeTruthy();
+
+    // The failed add must NOT survive in memory: still exactly the first entry.
+    const list = v.listEntries();
+    expect(list).toHaveLength(1);
+    expect(list[0]!.title).toBe("First");
+  });
+
   it("no temp files are left behind after a normal save", async () => {
     await freshVault();
     const { readdirSync } = await import("node:fs");

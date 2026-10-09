@@ -115,7 +115,16 @@ export class VaultCore {
     this.#plaintext = plaintext;
   }
 
-  /** Drop all secrets from memory. */
+  /**
+   * Release secrets. We zero the DEK buffer we own and drop all references so
+   * they become eligible for garbage collection.
+   *
+   * This is NOT secure erasure. JavaScript cannot guarantee memory is wiped:
+   * entry passwords and decrypted JSON are immutable strings that can't be
+   * overwritten, transient buffers (the KEK, the decrypted payload buffer) and
+   * V8's internal copies are reclaimed only when GC runs, on no fixed schedule.
+   * Zeroing #dek is a best-effort reduction of exposure window, nothing more.
+   */
   lock(): void {
     this.#dek?.fill(0);
     this.#dek = null;
@@ -184,6 +193,24 @@ export class VaultCore {
     return { ...e };
   }
 
+  /**
+   * All mutating operations apply the change to a NEW entries array, then
+   * persist, and only keep the change if the save succeeds. On any failure the
+   * previous in-memory array reference is restored, so on-disk and in-memory
+   * state stay in sync. (Operations must be awaited sequentially; concurrent
+   * mutations on one instance are not supported.)
+   */
+  async #commit(nextEntries: VaultEntry[], masterPassword: string): Promise<void> {
+    const snapshot = this.#plaintext!.entries;
+    this.#plaintext!.entries = nextEntries;
+    try {
+      await this.#persist(masterPassword);
+    } catch (err) {
+      this.#plaintext!.entries = snapshot; // roll back in-memory state
+      throw err;
+    }
+  }
+
   async addEntry(
     input: Omit<VaultEntry, "id" | "createdAt" | "updatedAt">,
     masterPassword: string,
@@ -191,8 +218,7 @@ export class VaultCore {
     this.#assertUnlocked();
     const ts = nowIso();
     const entry: VaultEntry = { id: randomUUID(), createdAt: ts, updatedAt: ts, ...input };
-    this.#plaintext!.entries.push(entry);
-    await this.#persist(masterPassword);
+    await this.#commit([...this.#plaintext!.entries, entry], masterPassword);
     return { ...entry };
   }
 
@@ -202,21 +228,29 @@ export class VaultCore {
     masterPassword: string,
   ): Promise<VaultEntry> {
     this.#assertUnlocked();
-    const e = this.#plaintext!.entries.find((x) => x.id === id);
-    if (!e) throw new ValidationError(`no entry with id ${id}`);
-    Object.assign(e, patch, { id: e.id, createdAt: e.createdAt, updatedAt: nowIso() });
-    await this.#persist(masterPassword);
-    return { ...e };
+    const idx = this.#plaintext!.entries.findIndex((x) => x.id === id);
+    if (idx < 0) throw new ValidationError(`no entry with id ${id}`);
+    const old = this.#plaintext!.entries[idx]!;
+    const updated: VaultEntry = {
+      ...old,
+      ...patch,
+      id: old.id,
+      createdAt: old.createdAt,
+      updatedAt: nowIso(),
+    };
+    const next = [...this.#plaintext!.entries];
+    next[idx] = updated;
+    await this.#commit(next, masterPassword);
+    return { ...updated };
   }
 
   async deleteEntry(id: string, masterPassword: string): Promise<void> {
     this.#assertUnlocked();
-    const before = this.#plaintext!.entries.length;
-    this.#plaintext!.entries = this.#plaintext!.entries.filter((x) => x.id !== id);
-    if (this.#plaintext!.entries.length === before) {
+    const next = this.#plaintext!.entries.filter((x) => x.id !== id);
+    if (next.length === this.#plaintext!.entries.length) {
       throw new ValidationError(`no entry with id ${id}`);
     }
-    await this.#persist(masterPassword);
+    await this.#commit(next, masterPassword);
   }
 
   // --- internals ---
