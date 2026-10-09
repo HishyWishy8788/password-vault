@@ -1,9 +1,9 @@
-# Build & Run (planned)
+# Build & Run
 
-> Status: not yet wired. The core + IPC are typechecked and unit-tested, but the
-> Electron app has not been bundled or launched in the dev environment used so
-> far (no display; sandboxed preload needs CJS bundling). This documents the
-> intended pipeline for the next checkpoint.
+> Status: **wired and working.** Implemented in `scripts/build.mjs` (esbuild). The
+> app has been built and launched on macOS; see
+> [TEST-RESULTS.md](TEST-RESULTS.md) and [PROJECT-REPORT.md](PROJECT-REPORT.md).
+> Quick commands: `npm run build` then `npm start` (or `npm run test:smoke`).
 
 ## Outputs needed
 

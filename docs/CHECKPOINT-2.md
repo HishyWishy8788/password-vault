@@ -34,10 +34,16 @@ security-critical logic is testable in isolation from Electron:
 
 New since checkpoint 1: `sender.test.ts` (5), `validate.test.ts` (6), `service.test.ts` (6) — covering trusted/untrusted senders, malformed payloads, locked-state refusals, metadata-only listing vs. explicit reveal, and a full change-password cycle through the service. See `TEST-RESULTS.md` (regenerated).
 
-## Not yet done (next checkpoint)
+## Status update
 
-1. **Build pipeline** (`docs/BUILD.md`): bundle `main.js` (ESM), `preload.cjs` (sandbox requires CJS), and `renderer.js`; then the app can actually launch. Not run in this environment.
-2. **Real renderer UI:** unlock screen, entry list, reveal-on-demand, generator, change-password.
-3. A smoke test that launches Electron headlessly (e.g. Playwright-Electron) to exercise the real IPC path end-to-end.
+All three follow-ups below were **completed** in the MVP phase (see
+[PROJECT-REPORT.md](PROJECT-REPORT.md) and [BUILD-PLAN.md](BUILD-PLAN.md)):
+
+1. ✅ **Build pipeline** — `scripts/build.mjs` (esbuild): `main.js` (ESM),
+   `preload.cjs` (CJS), `renderer.js` (ESM) + HTML. `npm start` launches it.
+2. ✅ **Real renderer UI** — create/unlock, list/search, add/edit/delete, reveal,
+   generator, clipboard copy, manual + auto lock, change master password.
+3. ✅ **E2E smoke test** — `scripts/smoke.mjs` (playwright-core) launches the real
+   app and verifies the IPC path + persistence (12/12 checks).
 
 Then: project #2, the packet sniffer.
