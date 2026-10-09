@@ -1,0 +1,90 @@
+/**
+ * Electron main-process bootstrap (DESIGN.md §4).
+ *
+ * Creates a hardened window (context isolation on, node integration off, sandbox
+ * on), wires the IPC handlers to a single VaultService bound to the vault file in
+ * userData, and locks down navigation and new-window creation. The renderer is
+ * treated as hostile-by-default; this file defines the trust boundary.
+ */
+
+import { app, BrowserWindow, shell } from "electron";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { VaultService } from "./ipc/service.js";
+import { registerIpc } from "./ipc/register.js";
+import type { ExpectedSender } from "./ipc/sender.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const INDEX_HTML = join(here, "renderer", "index.html");
+const APP_URL = pathToFileURL(INDEX_HTML).href;
+const PRELOAD = join(here, "preload.cjs");
+
+const vaultPath = join(app.getPath("userData"), "vault.json");
+const service = new VaultService(vaultPath);
+
+let mainWindow: BrowserWindow | null = null;
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 980,
+    height: 720,
+    show: false,
+    webPreferences: {
+      preload: PRELOAD,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      spellcheck: false,
+    },
+  });
+
+  // Block in-app navigation away from the bundled page and all new windows.
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (url !== APP_URL) event.preventDefault();
+  });
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    // External links open in the user's browser, never in-app.
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+
+  // Defense in depth: deny every permission request (camera, mic, geo, etc.).
+  mainWindow.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+
+  const expected: ExpectedSender = {
+    webContentsId: mainWindow.webContents.id,
+    appUrl: APP_URL,
+  };
+  registerIpc(service, () => expected);
+
+  void mainWindow.loadFile(INDEX_HTML);
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+}
+
+// Single instance only.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  app.whenReady().then(() => {
+    createWindow();
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+}

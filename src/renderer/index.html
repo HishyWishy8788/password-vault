@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Strict CSP: no remote code, no inline scripts, no connect-out. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Password Vault</title>
+    <style>
+      body { font: 14px system-ui, sans-serif; margin: 2rem; color: #222; }
+      code { background: #f2f2f2; padding: 0 .25em; border-radius: 3px; }
+      #status { margin-top: 1rem; color: #555; }
+    </style>
+  </head>
+  <body>
+    <h1>Password Vault</h1>
+    <p>Core + IPC boundary are wired. The full UI is the next checkpoint.</p>
+    <div id="status">checking vault status…</div>
+    <!-- Renderer logic is loaded as a module from 'self' (satisfies the CSP). -->
+    <script type="module" src="./renderer.js"></script>
+  </body>
+</html>

@@ -31,7 +31,6 @@ describe("vault lifecycle", () => {
     const v = await freshVault();
     const added = await v.addEntry(
       { title: "Email", username: "me@example.com", password: "s3cret!", url: "https://mail", notes: "" },
-      PW,
     );
     v.lock();
     expect(v.isUnlocked).toBe(false);
@@ -115,10 +114,7 @@ describe("validation failures (fail before derivation)", () => {
 describe("password change (envelope re-wrap)", () => {
   it("new password works, old password fails, entries preserved", async () => {
     const v = await freshVault();
-    await v.addEntry(
-      { title: "Bank", username: "u", password: "p", url: "", notes: "" },
-      PW,
-    );
+    await v.addEntry({ title: "Bank", username: "u", password: "p", url: "", notes: "" });
     const ctBefore = JSON.parse(readFileSync(path, "utf8")).vault.ct;
 
     await v.changePassword(PW, "a brand new master password");
@@ -147,7 +143,7 @@ describe("password change (envelope re-wrap)", () => {
 describe("durability", () => {
   it("a failed save leaves the existing vault intact", async () => {
     const v = await freshVault();
-    await v.addEntry({ title: "Keep", username: "u", password: "p", url: "", notes: "" }, PW);
+    await v.addEntry({ title: "Keep", username: "u", password: "p", url: "", notes: "" });
     const good = readFileSync(path);
 
     // Force a save failure: point a second instance at a path whose parent dir
@@ -166,12 +162,12 @@ describe("durability", () => {
 
   it("a failed save rolls back in-memory state (stays in sync with disk)", async () => {
     const v = await freshVault();
-    await v.addEntry({ title: "First", username: "u", password: "p", url: "", notes: "" }, PW);
+    await v.addEntry({ title: "First", username: "u", password: "p", url: "", notes: "" });
 
     // Remove the directory so the next atomic write fails at temp-file creation.
     rmSync(dir, { recursive: true, force: true });
     await expect(
-      v.addEntry({ title: "Doomed", username: "u", password: "p", url: "", notes: "" }, PW),
+      v.addEntry({ title: "Doomed", username: "u", password: "p", url: "", notes: "" }),
     ).rejects.toBeTruthy();
 
     // The failed add must NOT survive in memory: still exactly the first entry.

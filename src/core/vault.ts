@@ -1,15 +1,19 @@
 /**
  * VaultCore — the headless, Electron-independent vault engine (DESIGN.md §4–§9).
  *
- * Holds the decrypted vault and the DEK in memory only while unlocked. All
- * crypto and file I/O live here; this module has no knowledge of Electron, IPC,
- * or any UI. Lifecycle: create | unlock | <operations> | lock.
+ * Holds the decrypted vault, the DEK, and the current wrapped DEK in memory only
+ * while unlocked. All crypto and file I/O live here; this module has no knowledge
+ * of Electron, IPC, or any UI. Lifecycle: create | unlock | <operations> | lock.
+ *
+ * The master password is required ONLY at create, unlock, and changePassword.
+ * Normal entry saves re-encrypt the vault payload with the in-memory DEK and
+ * write back the existing wrapped DEK unchanged — the password is never retained.
  */
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { buildDekWrapAad, buildVaultAad, type KdfParams } from "./aad.js";
-import { open, seal } from "./aead.js";
+import { open, seal, type SealedBox } from "./aead.js";
 import { KDF_ALGO, KDF_DEFAULTS, LEN, VERSION } from "./constants.js";
 import { atomicWriteFileSync } from "./atomicSave.js";
 import { ValidationError } from "./errors.js";
@@ -26,6 +30,8 @@ export interface VaultEntry {
   createdAt: string;
   updatedAt: string;
 }
+
+export type EntryInput = Omit<VaultEntry, "id" | "createdAt" | "updatedAt">;
 
 interface VaultPlaintext {
   entries: VaultEntry[];
@@ -51,9 +57,10 @@ export class VaultCore {
   #dek: Buffer | null = null;
   #vaultId: Buffer | null = null;
   #kdf: KdfParams | null = null;
+  #wrappedDek: SealedBox | null = null; // current wrapped DEK (changes only on password change)
   #plaintext: VaultPlaintext | null = null;
 
-  // Serialize saves against this instance's file.
+  // Serialize all writes against this instance's file.
   #saveChain: Promise<unknown> = Promise.resolve();
 
   constructor(path: string) {
@@ -84,20 +91,21 @@ export class VaultCore {
     validateKdfParams(kdf);
 
     const dek = randomBytes(LEN.dek);
-    const plaintext: VaultPlaintext = { entries: [] };
+    const kek = await deriveKek(masterPassword, kdf);
+    const wrappedDek = seal(kek, dek, buildDekWrapAad(VERSION, vaultId, kdf));
 
     this.#vaultId = vaultId;
     this.#kdf = kdf;
     this.#dek = dek;
-    this.#plaintext = plaintext;
+    this.#wrappedDek = wrappedDek;
+    this.#plaintext = { entries: [] };
 
-    await this.#persist(masterPassword);
+    await this.#enqueueSync(() => this.#writeCurrentState());
   }
 
   /** Unlock an existing vault file. Throws AuthError on wrong password/tamper. */
   async unlock(masterPassword: string): Promise<void> {
-    const raw = readFileSync(this.#path);
-    const vf = parseVaultFile(raw);
+    const vf = parseVaultFile(readFileSync(this.#path));
     validateKdfParams(vf.kdf); // bounds enforced before deriving
 
     const kek = await deriveKek(masterPassword, vf.kdf);
@@ -105,13 +113,13 @@ export class VaultCore {
     const dek = open(kek, vf.wrappedDek, dekWrapAad); // AuthError if wrong/tampered
     if (dek.length !== LEN.dek) throw new ValidationError("unwrapped DEK has wrong length");
 
-    const vaultAad = buildVaultAad(vf.version, vf.vaultId);
-    const plainBuf = open(dek, vf.vault, vaultAad);
+    const plainBuf = open(dek, vf.vault, buildVaultAad(vf.version, vf.vaultId));
     const plaintext = this.#parsePlaintext(plainBuf);
 
     this.#vaultId = vf.vaultId;
     this.#kdf = vf.kdf;
     this.#dek = dek;
+    this.#wrappedDek = vf.wrappedDek; // still valid for the current password
     this.#plaintext = plaintext;
   }
 
@@ -130,55 +138,51 @@ export class VaultCore {
     this.#dek = null;
     this.#vaultId = null;
     this.#kdf = null;
+    this.#wrappedDek = null;
     this.#plaintext = null;
   }
 
   /**
    * Change the master password: fresh salt -> new KEK -> re-wrap the SAME DEK.
-   * The vault payload ciphertext is left byte-for-byte untouched — this is a
-   * pure wrap-only operation (envelope encryption). The write is serialized and
+   * The vault payload ciphertext is left byte-for-byte untouched (wrap-only).
+   * Verifies `current` against the on-disk file; the write is serialized and
    * atomic, so a failure leaves the previous file intact.
    */
   async changePassword(current: string, next: string): Promise<void> {
     if (typeof next !== "string" || next.length === 0) {
       throw new ValidationError("new master password must be a non-empty string");
     }
-    const run = async (): Promise<void> => {
-      // Re-derive and verify the current password against the on-disk file.
+    await this.#enqueueAsync(async () => {
       const vf = parseVaultFile(readFileSync(this.#path));
       validateKdfParams(vf.kdf);
       const curKek = await deriveKek(current, vf.kdf);
-      const curAad = buildDekWrapAad(vf.version, vf.vaultId, vf.kdf);
-      const dek = open(curKek, vf.wrappedDek, curAad); // AuthError if `current` wrong
+      const dek = open(curKek, vf.wrappedDek, buildDekWrapAad(vf.version, vf.vaultId, vf.kdf));
       if (dek.length !== LEN.dek) throw new ValidationError("unwrapped DEK has wrong length");
 
-      // Fresh salt -> new KEK -> re-wrap the same DEK. Vault payload unchanged.
       const newKdf: KdfParams = { ...vf.kdf, salt: randomBytes(LEN.salt) };
       const newKek = await deriveKek(next, newKdf);
       const newWrappedDek = seal(newKek, dek, buildDekWrapAad(vf.version, vf.vaultId, newKdf));
 
-      const updated: VaultFile = {
-        version: vf.version,
-        vaultId: vf.vaultId,
-        kdf: newKdf,
-        wrappedDek: newWrappedDek,
-        vault: vf.vault, // reused verbatim
-      };
-      atomicWriteFileSync(this.#path, serializeVaultFile(updated));
+      atomicWriteFileSync(
+        this.#path,
+        serializeVaultFile({
+          version: vf.version,
+          vaultId: vf.vaultId,
+          kdf: newKdf,
+          wrappedDek: newWrappedDek,
+          vault: vf.vault, // reused verbatim — wrap-only
+        }),
+      );
 
-      // Keep in-memory KDF consistent if the vault is currently unlocked, so a
-      // later entry save under the new password uses the new salt.
-      if (this.isUnlocked) this.#kdf = newKdf;
-    };
-    const result = this.#saveChain.then(run, run);
-    this.#saveChain = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    await result;
+      // Keep in-memory state consistent if currently unlocked.
+      if (this.isUnlocked) {
+        this.#kdf = newKdf;
+        this.#wrappedDek = newWrappedDek;
+      }
+    });
   }
 
-  // --- entry operations (require unlock) ---
+  // --- entry operations (require unlock; no master password needed) ---
 
   listEntries(): EntryMetadata[] {
     this.#assertUnlocked();
@@ -193,39 +197,17 @@ export class VaultCore {
     return { ...e };
   }
 
-  /**
-   * All mutating operations apply the change to a NEW entries array, then
-   * persist, and only keep the change if the save succeeds. On any failure the
-   * previous in-memory array reference is restored, so on-disk and in-memory
-   * state stay in sync. (Operations must be awaited sequentially; concurrent
-   * mutations on one instance are not supported.)
-   */
-  async #commit(nextEntries: VaultEntry[], masterPassword: string): Promise<void> {
-    const snapshot = this.#plaintext!.entries;
-    this.#plaintext!.entries = nextEntries;
-    try {
-      await this.#persist(masterPassword);
-    } catch (err) {
-      this.#plaintext!.entries = snapshot; // roll back in-memory state
-      throw err;
-    }
-  }
-
-  async addEntry(
-    input: Omit<VaultEntry, "id" | "createdAt" | "updatedAt">,
-    masterPassword: string,
-  ): Promise<VaultEntry> {
+  async addEntry(input: EntryInput): Promise<VaultEntry> {
     this.#assertUnlocked();
     const ts = nowIso();
     const entry: VaultEntry = { id: randomUUID(), createdAt: ts, updatedAt: ts, ...input };
-    await this.#commit([...this.#plaintext!.entries, entry], masterPassword);
+    await this.#commit([...this.#plaintext!.entries, entry]);
     return { ...entry };
   }
 
   async updateEntry(
     id: string,
     patch: Partial<Omit<VaultEntry, "id" | "createdAt">>,
-    masterPassword: string,
   ): Promise<VaultEntry> {
     this.#assertUnlocked();
     const idx = this.#plaintext!.entries.findIndex((x) => x.id === id);
@@ -240,20 +222,57 @@ export class VaultCore {
     };
     const next = [...this.#plaintext!.entries];
     next[idx] = updated;
-    await this.#commit(next, masterPassword);
+    await this.#commit(next);
     return { ...updated };
   }
 
-  async deleteEntry(id: string, masterPassword: string): Promise<void> {
+  async deleteEntry(id: string): Promise<void> {
     this.#assertUnlocked();
     const next = this.#plaintext!.entries.filter((x) => x.id !== id);
     if (next.length === this.#plaintext!.entries.length) {
       throw new ValidationError(`no entry with id ${id}`);
     }
-    await this.#commit(next, masterPassword);
+    await this.#commit(next);
   }
 
   // --- internals ---
+
+  /**
+   * Apply `nextEntries` and persist, committing only if the save succeeds. On
+   * any failure the previous in-memory array reference is restored so on-disk
+   * and in-memory state stay in sync. Operations must be awaited sequentially;
+   * concurrent mutations on one instance are not supported.
+   */
+  async #commit(nextEntries: VaultEntry[]): Promise<void> {
+    const snapshot = this.#plaintext!.entries;
+    this.#plaintext!.entries = nextEntries;
+    try {
+      await this.#enqueueSync(() => this.#writeCurrentState());
+    } catch (err) {
+      this.#plaintext!.entries = snapshot; // roll back in-memory state
+      throw err;
+    }
+  }
+
+  /** Encrypt the current in-memory state and write it atomically. No password. */
+  #writeCurrentState(): void {
+    if (!this.#dek || !this.#vaultId || !this.#kdf || !this.#wrappedDek || !this.#plaintext) {
+      throw new ValidationError("vault state incomplete");
+    }
+    const vault = seal(
+      this.#dek,
+      Buffer.from(JSON.stringify(this.#plaintext), "utf8"),
+      buildVaultAad(VERSION, this.#vaultId),
+    );
+    const vf: VaultFile = {
+      version: VERSION,
+      vaultId: this.#vaultId,
+      kdf: this.#kdf,
+      wrappedDek: this.#wrappedDek, // unchanged on a normal save
+      vault,
+    };
+    atomicWriteFileSync(this.#path, serializeVaultFile(vf));
+  }
 
   #parsePlaintext(buf: Buffer): VaultPlaintext {
     let json: unknown;
@@ -272,34 +291,13 @@ export class VaultCore {
     return json as VaultPlaintext;
   }
 
-  /**
-   * Encrypt current state under `masterPassword` and write it atomically.
-   * Serialized against this instance so concurrent saves can't interleave.
-   * A failed encrypt/write leaves the previous file intact (atomic rename).
-   */
-  #persist(masterPassword: string): Promise<void> {
-    const run = async (): Promise<void> => {
-      if (!this.#dek || !this.#vaultId || !this.#kdf || !this.#plaintext) {
-        throw new ValidationError("vault state incomplete");
-      }
-      const kek = await deriveKek(masterPassword, this.#kdf);
-      const dekWrapAad = buildDekWrapAad(VERSION, this.#vaultId, this.#kdf);
-      const wrappedDek = seal(kek, this.#dek, dekWrapAad);
+  // Serialize writes so two operations can never interleave on the same file.
+  #enqueueSync(fn: () => void): Promise<void> {
+    return this.#enqueueAsync(async () => fn());
+  }
 
-      const vaultAad = buildVaultAad(VERSION, this.#vaultId);
-      const plainBuf = Buffer.from(JSON.stringify(this.#plaintext), "utf8");
-      const vault = seal(this.#dek, plainBuf, vaultAad);
-
-      const vf: VaultFile = {
-        version: VERSION,
-        vaultId: this.#vaultId,
-        kdf: this.#kdf,
-        wrappedDek,
-        vault,
-      };
-      atomicWriteFileSync(this.#path, serializeVaultFile(vf));
-    };
-    const result = this.#saveChain.then(run, run);
+  #enqueueAsync(fn: () => Promise<void>): Promise<void> {
+    const result = this.#saveChain.then(fn, fn);
     this.#saveChain = result.then(
       () => undefined,
       () => undefined,

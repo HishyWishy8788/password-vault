@@ -33,6 +33,8 @@
 | 5 | Envelope encryption (KEK wraps a random DEK) | Direct key from master password | Password change = re-wrap only, no full re-encrypt |
 | 6 | Single whole-vault encrypted blob | Per-entry encryption | Per-entry buys nothing with one DEK for MVP; only cost is leaking approximate total size |
 | 7 | Core vault module built & unit-tested headless first, then IPC + renderer UI | UI-first | Security core is testable in isolation; "CLI-first then GUI" intent preserved inside Electron |
+| 8 | Master password required only at create / unlock / changePassword; normal saves use the in-memory DEK and rewrite the existing wrapped DEK unchanged | Re-derive KEK + re-wrap on every save | Envelope encryption means a save only needs the DEK; avoids the renderer caching the master password for every write |
+| 9 | IPC split into a pure, testable `VaultService` + validators + sender predicate, with thin Electron glue (`main`/`preload`/`register`) | Logic inline in ipcMain handlers | Security-critical boundary logic is unit-tested without launching Electron |
 
 ## 4. Architecture & Trust Boundary
 
