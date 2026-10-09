@@ -13,7 +13,7 @@ let svc: VaultService;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "svc-test-"));
   path = join(dir, "vault.json");
-  svc = new VaultService(path);
+  svc = new VaultService(path, { autoLockMs: 0 }); // disable auto-lock timers in these tests
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -68,7 +68,7 @@ describe("VaultService boundary behavior", () => {
     await svc.changePassword({ current: PW, next: "the new master password" });
     svc.lock();
 
-    const svc2 = new VaultService(path);
+    const svc2 = new VaultService(path, { autoLockMs: 0 });
     await expect(svc2.unlock({ masterPassword: PW })).rejects.toBeTruthy(); // old pw fails
     await svc2.unlock({ masterPassword: "the new master password" });
     expect(svc2.listEntries()).toHaveLength(1);

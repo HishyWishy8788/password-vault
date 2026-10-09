@@ -45,6 +45,7 @@ export function registerIpc(service: VaultService, getExpected: () => ExpectedSe
     [CHANNELS.entryAdd]: (p) => service.addEntry(p),
     [CHANNELS.entryUpdate]: (p) => service.updateEntry(p),
     [CHANNELS.entryDelete]: (p) => service.deleteEntry(p),
+    [CHANNELS.entryCopyPassword]: (p) => service.copyPassword(p),
     [CHANNELS.generate]: (p) => service.generate(p),
   };
 

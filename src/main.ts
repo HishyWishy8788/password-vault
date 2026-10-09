@@ -7,22 +7,42 @@
  * treated as hostile-by-default; this file defines the trust boundary.
  */
 
-import { app, BrowserWindow, shell } from "electron";
+import { app, BrowserWindow, clipboard, shell } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { VaultService } from "./ipc/service.js";
+import { VaultService, type ClipboardPort } from "./ipc/service.js";
 import { registerIpc } from "./ipc/register.js";
+import { EVENTS } from "./ipc/contract.js";
 import type { ExpectedSender } from "./ipc/sender.js";
+
+// In the main process Electron's clipboard calls are synchronous. (With DOM libs
+// in scope the global `Clipboard` type merges in async signatures, so adapt it.)
+const clipboardPort: ClipboardPort = {
+  writeText: (text: string) => {
+    clipboard.writeText(text);
+  },
+  readText: () => clipboard.readText() as unknown as string,
+  clear: () => {
+    clipboard.clear();
+  },
+};
 
 const here = dirname(fileURLToPath(import.meta.url));
 const INDEX_HTML = join(here, "renderer", "index.html");
 const APP_URL = pathToFileURL(INDEX_HTML).href;
 const PRELOAD = join(here, "preload.cjs");
 
-const vaultPath = join(app.getPath("userData"), "vault.json");
-const service = new VaultService(vaultPath);
-
 let mainWindow: BrowserWindow | null = null;
+
+const vaultPath = join(app.getPath("userData"), "vault.json");
+const service = new VaultService(vaultPath, {
+  clipboard: clipboardPort,
+  autoLockMs: 5 * 60_000,
+  clipboardClearMs: 20_000,
+  // Tell the renderer to clear any displayed secrets whenever the vault locks
+  // (manual or auto). Fired for the live window only.
+  onLock: () => mainWindow?.webContents.send(EVENTS.locked),
+});
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -89,4 +109,6 @@ if (!app.requestSingleInstanceLock()) {
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
   });
+
+  app.on("will-quit", () => service.dispose());
 }

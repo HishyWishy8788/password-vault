@@ -12,7 +12,7 @@
  */
 
 import { contextBridge, ipcRenderer } from "electron";
-import { CHANNELS } from "./ipc/contract.js";
+import { CHANNELS, EVENTS } from "./ipc/contract.js";
 import type { Protocol } from "./ipc/contract.js";
 import type { EntryInput, EntryMetadata, VaultEntry } from "./core/vault.js";
 import type { GenerateOptions } from "./core/generator.js";
@@ -29,7 +29,10 @@ export interface VaultBridge {
   addEntry(input: EntryInput): Promise<EntryMetadata>;
   updateEntry(id: string, patch: EntryPatch): Promise<EntryMetadata>;
   deleteEntry(id: string): Promise<void>;
+  copyPassword(id: string): Promise<void>;
   generatePassword(options?: GenerateOptions): Promise<{ password: string }>;
+  /** Subscribe to lock events (manual or auto). Returns an unsubscribe fn. */
+  onLocked(callback: () => void): () => void;
 }
 
 function invoke<C extends keyof Protocol>(channel: C, payload?: Protocol[C][0]): Promise<Protocol[C][1]> {
@@ -47,8 +50,14 @@ const bridge: VaultBridge = {
   addEntry: (input) => invoke(CHANNELS.entryAdd, { input }),
   updateEntry: (id, patch) => invoke(CHANNELS.entryUpdate, { id, patch }),
   deleteEntry: (id) => invoke(CHANNELS.entryDelete, { id }),
+  copyPassword: (id) => invoke(CHANNELS.entryCopyPassword, { id }),
   generatePassword: (options) =>
     invoke(CHANNELS.generate, options === undefined ? {} : { options }),
+  onLocked: (callback) => {
+    const listener = (): void => callback();
+    ipcRenderer.on(EVENTS.locked, listener);
+    return () => ipcRenderer.removeListener(EVENTS.locked, listener);
+  },
 };
 
 contextBridge.exposeInMainWorld("vault", Object.freeze(bridge));
