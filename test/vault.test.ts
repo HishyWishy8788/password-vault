@@ -176,6 +176,17 @@ describe("durability", () => {
     expect(list[0]!.title).toBe("First");
   });
 
+  it("locking while a write is in flight fails cleanly, no crash", async () => {
+    const v = await freshVault();
+    // Start a write but do not await it, then lock before it runs.
+    const pending = v.addEntry({ title: "Race", username: "u", password: "p", url: "", notes: "" });
+    v.lock();
+    // The in-flight write must reject with a clean ValidationError, not a TypeError.
+    await expect(pending).rejects.toBeInstanceOf(ValidationError);
+    expect(v.isUnlocked).toBe(false);
+    expect(() => v.listEntries()).toThrow(ValidationError);
+  });
+
   it("no temp files are left behind after a normal save", async () => {
     await freshVault();
     const { readdirSync } = await import("node:fs");
