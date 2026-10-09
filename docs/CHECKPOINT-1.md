@@ -26,7 +26,7 @@ A TypeScript vault core with **no dependency on Electron, IPC, or any UI** — t
   - *Authentication* (GCM tag verify): wrong password, tampered salt (valid length), flipped ciphertext byte → `AuthError`.
 - **Password change** is wrap-only: new password unlocks, old password fails, entries preserved, and the vault payload ciphertext is **byte-identical** before/after (asserted).
 - **Durability:** a failed save leaves the previous vault byte-identical and openable; no `.tmp` files remain after a normal save.
-- **20/20 tests pass.** See `CHECKPOINT-1-TEST-RESULTS.md`.
+- **20/20 tests pass.** See `TEST-RESULTS.md`.
 
 ## Known boundaries (carried from DESIGN.md §11)
 

@@ -68,6 +68,6 @@ entry count unchanged).
 
 ## Status
 
-21/21 tests pass (see `CHECKPOINT-1-TEST-RESULTS.md`). Core is ready for the IPC
+21/21 tests pass (see `TEST-RESULTS.md`). Core is ready for the IPC
 layer: narrow operations, sender/frame validation, runtime argument validation,
 and locked-state checks enforced in the main process.
