@@ -26,7 +26,7 @@ security-critical logic is testable in isolation from Electron:
 - **Sender/frame validation:** every invocation must come from our window's webContents, be the top-level main frame (no iframe), and be loaded from the exact bundled app URL. Re-checked per call against the live window.
 - **Runtime argument validation:** all payloads validated in the main process before reaching `VaultCore`; unknown update fields and oversized inputs rejected.
 - **Locked-state checks:** entry operations throw while locked; create refuses if a vault exists; unlock refuses if none exists or already unlocked.
-- **Least exposure:** `entry:list` and `entry:add`/`update` return metadata only; the password crosses the boundary only on an explicit `entry:reveal`.
+- **Least exposure:** a password crosses *inbound* when the renderer creates/edits an entry, but a *stored* password is **returned** to the renderer only via an explicit `entry:reveal` — `entry:list` and the `entry:add`/`update` responses are metadata only. (Future: copy-to-clipboard should be done in the main process rather than returning the secret.)
 - **Error sanitization:** only `ValidationError`/`AuthError` messages cross back; everything else collapses to `"operation failed"`.
 - **Renderer hardening:** contextIsolation on, nodeIntegration off, sandbox on, strict CSP (`default-src 'none'`), navigation + `window.open` blocked, all permissions denied.
 

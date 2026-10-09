@@ -244,12 +244,17 @@ export class VaultCore {
    * concurrent mutations on one instance are not supported.
    */
   async #commit(nextEntries: VaultEntry[]): Promise<void> {
-    const snapshot = this.#plaintext!.entries;
-    this.#plaintext!.entries = nextEntries;
+    const plaintext = this.#plaintext!;
+    const snapshot = plaintext.entries;
+    plaintext.entries = nextEntries;
     try {
       await this.#enqueueSync(() => this.#writeCurrentState());
     } catch (err) {
-      this.#plaintext!.entries = snapshot; // roll back in-memory state
+      // Roll back in-memory state — but only if the vault is still the same
+      // unlocked session. If lock() ran while this write was in flight, the
+      // write failed with "vault state incomplete"; we surface that error and
+      // do not touch the now-cleared state (guards the lock/in-flight race).
+      if (this.#plaintext === plaintext) plaintext.entries = snapshot;
       throw err;
     }
   }
