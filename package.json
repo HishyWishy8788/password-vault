@@ -11,7 +11,8 @@
     "start": "electron dist/main.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:smoke": "node scripts/smoke.mjs"
+    "test:smoke": "node scripts/smoke.mjs",
+    "test:ui": "node scripts/ui.mjs"
   },
   "dependencies": {
     "hash-wasm": "4.13.0"

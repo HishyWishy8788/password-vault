@@ -250,7 +250,10 @@ function entryForm(existing: EntryMetadata | null): HTMLElement {
   const fields = {
     title: el("input", { type: "text", placeholder: "Title", value: existing?.title ?? "" }),
     username: el("input", { type: "text", placeholder: "Username", value: existing?.username ?? "" }),
-    password: el("input", { type: "password", placeholder: "Password" }),
+    password: el("input", {
+      type: "password",
+      placeholder: existing ? "Password (leave blank to keep the current one)" : "Password",
+    }),
     url: el("input", { type: "text", placeholder: "URL", value: existing?.url ?? "" }),
     notes: el("textarea", { placeholder: "Notes" }) as unknown as HTMLInputElement,
   };
@@ -285,7 +288,11 @@ function entryForm(existing: EntryMetadata | null): HTMLElement {
       notes: (fields.notes as unknown as HTMLTextAreaElement).value,
     };
     void guard(async () => {
-      if (existing) await vault.updateEntry(existing.id, input);
+      if (existing) {
+        // The form never receives the stored password, so blank means unchanged.
+        const { password, ...rest } = input;
+        await vault.updateEntry(existing.id, password === "" ? rest : input);
+      }
       else await vault.addEntry(input);
       // Wipe the password field before leaving the form.
       fields.password.value = "";
