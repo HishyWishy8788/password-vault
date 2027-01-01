@@ -2,7 +2,7 @@
 //   dist/main.js            ESM  (Electron 44 supports ESM main)
 //   dist/preload.cjs        CJS  (sandboxed preloads must be CommonJS)
 //   dist/renderer/renderer.js  ESM (loaded by index.html under CSP script-src 'self')
-//   dist/renderer/index.html   copied verbatim
+//   dist/renderer/{index.html,styles.css}   copied verbatim
 import { build } from "esbuild";
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -46,6 +46,8 @@ await build({
   target: "es2022",
 });
 
-copyFileSync(join(root, "src/renderer/index.html"), join(outRenderer, "index.html"));
+for (const file of ["index.html", "styles.css"]) {
+  copyFileSync(join(root, "src/renderer", file), join(outRenderer, file));
+}
 
 console.log("build complete -> dist/");
