@@ -21,6 +21,7 @@ import {
   validateGenerate,
   validateId,
   validateMasterPassword,
+  validateNewMasterPassword,
 } from "./validate.js";
 import { AutoLocker, type TimerPort } from "./autolock.js";
 import { ValidationError } from "../core/errors.js";
@@ -67,6 +68,7 @@ export class VaultService {
 
   #clipboardTimer: ReturnType<typeof setTimeout> | null = null;
   #lastCopied: string | null = null;
+  #lockCount = 0;
 
   constructor(path: string, opts: VaultServiceOptions = {}) {
     this.#path = path;
@@ -86,22 +88,28 @@ export class VaultService {
 
   async create(payload: unknown): Promise<void> {
     if (existsSync(this.#path)) throw new ValidationError("a vault already exists");
-    const { masterPassword } = validateMasterPassword(payload);
-    await this.#core.create(masterPassword);
-    this.#autoLock?.arm();
+    const { masterPassword } = validateNewMasterPassword(payload);
+    await this.#openSession(() => this.#core.create(masterPassword));
   }
 
   async unlock(payload: unknown): Promise<void> {
     if (!existsSync(this.#path)) throw new ValidationError("no vault to unlock");
     if (this.#core.isUnlocked) throw new ValidationError("vault is already unlocked");
     const { masterPassword } = validateMasterPassword(payload);
-    await this.#core.unlock(masterPassword);
-    this.#autoLock?.arm();
+    await this.#openSession(() => this.#core.unlock(masterPassword));
   }
 
   /** Manual lock. */
   lock(): void {
+    this.#lockCount += 1;
     this.#onLocked("manual");
+  }
+
+  /** Lock because the computer is going to sleep or its screen was locked. */
+  lockForSystem(): void {
+    // Count it even when locked: an unlock may be waiting on key derivation.
+    this.#lockCount += 1;
+    if (this.#core.isUnlocked) this.#onLocked("system");
   }
 
   async changePassword(payload: unknown): Promise<void> {
@@ -169,11 +177,22 @@ export class VaultService {
 
   // --- internals ---
 
+  /** Run create/unlock, but stay locked if a lock was requested meanwhile. */
+  async #openSession(open: () => Promise<void>): Promise<void> {
+    const lockCount = this.#lockCount;
+    await open();
+    if (lockCount !== this.#lockCount) {
+      this.#core.lock();
+      throw new ValidationError("The vault was locked while opening. Unlock it again.");
+    }
+    this.#autoLock?.arm();
+  }
+
   #touch(): void {
     this.#autoLock?.touch();
   }
 
-  #onLocked(_reason: "manual" | "auto"): void {
+  #onLocked(_reason: "manual" | "auto" | "system"): void {
     this.#core.lock();
     this.#autoLock?.disarm();
     this.#clearClipboardSecret();
