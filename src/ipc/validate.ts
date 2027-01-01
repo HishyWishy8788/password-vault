@@ -7,6 +7,7 @@
  */
 
 import { ValidationError } from "../core/errors.js";
+import { masterPasswordProblem } from "../core/masterPassword.js";
 import type { EntryInput } from "../core/vault.js";
 import type { EntryPatch } from "./contract.js";
 import type { GenerateOptions } from "../core/generator.js";
@@ -35,12 +36,24 @@ export function validateMasterPassword(payload: unknown): { masterPassword: stri
   return { masterPassword: str(o["masterPassword"], "masterPassword", MAX_PASSWORD, { allowEmpty: false }) };
 }
 
+/** As validateMasterPassword, plus the strength rule for a newly chosen one. */
+export function validateNewMasterPassword(payload: unknown): { masterPassword: string } {
+  const result = validateMasterPassword(payload);
+  assertAcceptable(result.masterPassword);
+  return result;
+}
+
+function assertAcceptable(password: string): void {
+  const problem = masterPasswordProblem(password);
+  if (problem !== null) throw new ValidationError(problem);
+}
+
 export function validateChangePassword(payload: unknown): { current: string; next: string } {
   const o = asRecord(payload, "payload");
-  return {
-    current: str(o["current"], "current", MAX_PASSWORD, { allowEmpty: false }),
-    next: str(o["next"], "next", MAX_PASSWORD, { allowEmpty: false }),
-  };
+  const current = str(o["current"], "current", MAX_PASSWORD, { allowEmpty: false });
+  const next = str(o["next"], "next", MAX_PASSWORD, { allowEmpty: false });
+  assertAcceptable(next);
+  return { current, next };
 }
 
 export function validateId(payload: unknown): { id: string } {
