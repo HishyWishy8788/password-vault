@@ -19,44 +19,50 @@ mkdirSync(OUT, { recursive: true });
 const app = await electron.launch({ executablePath: electronPath, args: [MAIN, `--user-data-dir=${DATA}`] });
 const page = await app.firstWindow();
 await page.waitForFunction(() => !!window.vault, null, { timeout: 15000 });
-await page.waitForSelector("text=Create your vault");
+const button = (name) => page.getByRole("button", { name, exact: true });
+const label = (name) => page.getByLabel(name, { exact: true });
+await page.emulateMedia({ colorScheme: "light" });
+await page.setViewportSize({ width: 980, height: 680 });
 
-const shot = (name) => page.screenshot({ path: join(OUT, name) });
+const shot = async (name) => {
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.screenshot({ path: join(OUT, name) });
+};
 
-// 1) Create screen
+const PW = "dummy-master-correct-horse";
+await label("Master password").fill(PW);
+await label("Type it again").fill(PW);
 await shot("01-create.png");
+await button("Create vault").click();
+await button("Add your first entry").waitFor();
 
-// Create the vault through the UI
-await page.getByPlaceholder("Master password").fill("dummy-master-correct-horse");
-await page.getByRole("button", { name: "Create vault" }).click();
-await page.waitForSelector("text=+ Add entry");
+await page.evaluate(async () => {
+  const add = (title, username, url, notes = "") =>
+    window.vault.addEntry({ title, username, password: `demo-${title}-pw`, url, notes });
+  await add("Email", "sam@example.com", "https://mail.example.com");
+  await add("Library card", "2900 1234", "https://library.example.com");
+  await add("Home Wi-Fi", "", "", "Router is in the hallway cupboard.");
+});
 
-// 2) Add-entry form
-await page.getByRole("button", { name: "+ Add entry" }).click();
-await page.getByPlaceholder("Title").fill("GitHub");
-await page.getByPlaceholder("Username").fill("octocat");
-await page.getByPlaceholder("Password").fill("p@ss-1234-demo");
-await page.getByPlaceholder("URL").fill("https://github.com");
+// Entries added over the bridge appear after a fresh unlock
+await button("Lock").click();
+await label("Master password").fill(PW);
+await button("Unlock").click();
+await button("Add entry").waitFor();
+await button("Add entry").click();
+await label("Title").fill("GitHub");
+await label("Username").fill("octocat");
+await label("Website").fill("https://github.com");
+await button("Generate").click();
+await page.waitForFunction(() => document.querySelector(".mono").value !== "");
 await shot("02-add.png");
-await page.getByRole("button", { name: "Add" }).first().click();
-await page.waitForSelector("text=+ Add entry");
-
-// Add a second entry so the list looks real
-await page.getByRole("button", { name: "+ Add entry" }).click();
-await page.getByPlaceholder("Title").fill("Email");
-await page.getByPlaceholder("Username").fill("hisham@example.com");
-await page.getByPlaceholder("Password").fill("another-demo-pw");
-await page.getByRole("button", { name: "Add" }).first().click();
-await page.waitForSelector("text=+ Add entry");
-
-// 3) Entry list
+await button("Save entry").click();
+await button("Show").waitFor();
 await shot("03-list.png");
 
-// 4) Detail + reveal
-await page.getByText("GitHub").click();
-await page.waitForSelector("text=Reveal");
-await page.getByRole("button", { name: "Reveal" }).click();
-await page.waitForTimeout(200);
+await button("Show").click();
+await button("Hide").waitFor();
+await page.emulateMedia({ colorScheme: "dark" });
 await shot("04-detail.png");
 
 await app.close();
