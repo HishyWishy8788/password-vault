@@ -20,12 +20,17 @@ engineer is expected to defend.
 
 - **Create / unlock** a single local vault with a master password.
 - **Entries:** list, search, add, edit, delete.
-- **Explicit reveal / hide** of a stored password (masked by default).
-- **Password generator** (CSPRNG, rejection sampling — no modulo bias).
+- **Explicit show / hide** of a stored password (masked by default, hidden again
+  after 30 seconds).
+- **Password generator** with length and character choices (CSPRNG, rejection
+  sampling — no modulo bias).
 - **Copy to clipboard in the main process** with 20-second auto-clear; the stored
   password is never returned to the renderer just to copy it.
-- **Manual lock** and **inactivity auto-lock** (5 min); locking wipes displayed
+- **Manual lock**, **inactivity auto-lock** (5 min), and locking when the computer
+  sleeps or its screen locks; locking wipes displayed
   secrets, and any in-flight request that resolves after a lock is discarded.
+- **Master password rule** (12+ varied characters, typed twice), enforced in the
+  main process for new and changed passwords.
 - **Change master password** without re-encrypting the whole vault (wrap-only).
 
 ## Security model
@@ -45,7 +50,7 @@ engineer is expected to defend.
 - **Atomic, crash-safe saves.** Write to an `O_EXCL` temp file → `fsync` → atomic
   `rename` → directory `fsync`. A failed save leaves the previous vault intact.
 - **Hardened Electron boundary.** `contextIsolation` on, `nodeIntegration` off,
-  `sandbox` on, strict CSP (`default-src 'none'`), navigation and `window.open`
+  `sandbox` on, strict CSP (`default-src 'none'`, no inline scripts or styles), navigation and `window.open`
   blocked, all permission requests denied. The renderer reaches main only through
   a frozen `window.vault` bridge over a closed set of IPC channels; every call is
   validated and its sender/frame is checked in the main process.
@@ -66,6 +71,7 @@ npm test             # unit tests (vitest)
 npm run build        # bundle to dist/ (ESM main, CJS preload, ESM renderer)
 npm start            # launch the built app (electron dist/main.js)
 npm run test:smoke   # end-to-end: launch the real app, drive the IPC path
+npm run test:ui      # end-to-end: click through the real app like a user
 ```
 
 All of the above were run on macOS during development; see
@@ -73,8 +79,13 @@ All of the above were run on macOS during development; see
 
 ## Tested / verified
 
-- **47/47 unit tests pass** and `tsc --noEmit` is clean.
-- **End-to-end smoke test: 12/12 checks pass** against the *real* built app —
+CI runs all of these on every pull request, along with `npm audit`.
+
+- **Unit tests** cover the crypto, file format, IPC validation and locking, and
+  `tsc --noEmit` is clean.
+- **UI test:** creates a vault, adds, edits, searches, locks and deletes through the
+  real interface.
+- **Smoke test** against the *real* built app —
   create, add, list (metadata only), reveal, clipboard copy, wrong-password
   rejection, lock, and **persistence across close/reopen** with correct
   decryption. The Electron app was verified to **launch** (v44.7.0) on macOS; the
@@ -98,7 +109,7 @@ All of the above were run on macOS during development; see
 
 MVP complete and verified on macOS: core crypto, IPC boundary, full renderer UI,
 build pipeline, and an end-to-end smoke test. Not yet done: cross-platform
-packaging/signing (`electron-builder`), and a broader automated E2E suite in CI.
+packaging/signing (`electron-builder`).
 See [docs/PROJECT-REPORT.md](docs/PROJECT-REPORT.md) and
 [docs/BUILD-PLAN.md](docs/BUILD-PLAN.md).
 
