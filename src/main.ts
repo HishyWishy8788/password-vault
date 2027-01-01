@@ -7,7 +7,7 @@
  * treated as hostile-by-default; this file defines the trust boundary.
  */
 
-import { app, BrowserWindow, clipboard, shell } from "electron";
+import { app, BrowserWindow, clipboard, powerMonitor, shell } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { VaultService, type ClipboardPort } from "./ipc/service.js";
@@ -101,6 +101,11 @@ if (!app.requestSingleInstanceLock()) {
       appUrl: APP_URL,
     }));
     createWindow();
+
+    // Someone else may be at the keyboard when the computer wakes up.
+    powerMonitor.on("suspend", () => service.lockForSystem());
+    powerMonitor.on("lock-screen", () => service.lockForSystem());
+
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

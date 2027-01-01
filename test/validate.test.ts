@@ -37,7 +37,7 @@ describe("IPC argument validation", () => {
   });
 
   it("change password requires both fields", () => {
-    expect(validateChangePassword({ current: "a", next: "b" })).toEqual({ current: "a", next: "b" });
+    expect(validateChangePassword({ current: "a", next: "a new master password" })).toEqual({ current: "a", next: "a new master password" });
     expect(() => validateChangePassword({ current: "a", next: "" })).toThrow(ValidationError);
   });
 
